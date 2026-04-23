@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>에테리얼 세이버 (Ethereal Saber)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;900&family=Pretendard:wght@300;700&display=swap');
+
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: #020617; 
+            font-family: 'Pretendard', sans-serif; 
+            touch-action: none; 
+            color: #f8fafc;
+        }
+        canvas { display: block; filter: contrast(1.1) brightness(1.1); }
+        
+        .hud-text { font-family: 'Orbitron', sans-serif; letter-spacing: 0.1em; }
+        
+        #ui-overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            padding: 1.5rem;
+        }
+
+        .stat-panel {
+            background: rgba(15, 23, 42, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 0.75rem;
+            padding: 0.75rem 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 1.5rem;
+        }
+
+        #level-up-modal {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(2, 6, 23, 0.95);
+            border: 2px solid #6366f1;
+            padding: 2.5rem;
+            display: none;
+            pointer-events: auto;
+            border-radius: 2rem;
+            min-width: 450px;
+            box-shadow: 0 0 50px rgba(99, 102, 241, 0.3);
+            z-index: 1000;
+        }
+
+        .upgrade-option {
+            background: rgba(30, 41, 59, 0.7);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            padding: 1.25rem;
+            margin-top: 1rem;
+            cursor: pointer;
+            border-radius: 1rem;
+            transition: all 0.2s ease;
+        }
+        .upgrade-option:hover {
+            background: #6366f1;
+            transform: translateY(-3px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+        }
+
+        #boss-hp-bar {
+            width: 0%;
+            transition: width 0.3s ease-out;
+            background: linear-gradient(90deg, #ef4444, #f87171);
+            box-shadow: 0 0 15px rgba(239, 68, 68, 0.6);
+        }
+
+        .vignette {
+            position: fixed; top:0; left:0; width:100%; height:100%;
+            background: radial-gradient(circle, transparent 50%, rgba(0,0,0,0.5) 100%);
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="vignette"></div>
+    <div id="ui-overlay">
+        <div class="flex justify-center items-start w-full">
+            <div class="stat-panel shadow-2xl">
+                <!-- 시간 -->
+                <div class="flex flex-col items-center border-r border-white/10 pr-6">
+                    <span class="text-[10px] text-indigo-300 font-bold uppercase tracking-tighter opacity-70">Time</span>
+                    <span id="game-timer" class="hud-text text-3xl font-black text-white">00:00</span>
+                </div>
+
+                <!-- 레벨 -->
+                <div class="flex flex-col items-center px-2">
+                    <span class="text-[10px] text-slate-500 font-bold uppercase">Lv</span>
+                    <span id="level-val" class="hud-text text-xl font-bold text-indigo-400">1</span>
+                </div>
+
+                <!-- 체력 -->
+                <div class="flex flex-col items-end border-l border-white/10 pl-6">
+                    <span class="text-[10px] text-emerald-400 font-bold uppercase tracking-tighter opacity-70">Vitality</span>
+                    <div class="flex items-center gap-3">
+                        <div class="w-32 h-3 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+                            <div id="hp-fill" class="h-full bg-emerald-500 transition-all duration-300" style="width: 100%"></div>
+                        </div>
+                        <span id="hp-val" class="hud-text text-2xl font-black text-emerald-400">100%</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="fixed bottom-0 left-0 w-full h-1 bg-slate-900">
+            <div id="exp-fill" class="h-full bg-indigo-500 shadow-[0_-2px_10px_rgba(99,102,241,0.5)] transition-all duration-300" style="width: 0%"></div>
+        </div>
+
+        <div id="boss-hud" class="fixed top-28 left-1/2 -translate-x-1/2 w-full max-w-2xl px-4 opacity-0 transition-opacity duration-500">
+            <div class="flex justify-between items-end mb-1 px-2">
+                <span class="text-red-500 font-black tracking-widest hud-text text-xs uppercase">Dimensional Eater</span>
+                <span id="boss-hp-text" class="text-red-400 font-bold hud-text text-xs">100%</span>
+            </div>
+            <div class="h-3 bg-slate-900 rounded-full border border-red-900/50 overflow-hidden p-0.5 shadow-lg">
+                <div id="boss-hp-bar" class="h-full rounded-full"></div>
+            </div>
+        </div>
+
+        <div id="ult-prompt" class="fixed bottom-12 left-1/2 -translate-x-1/2 hidden">
+            <div class="bg-white text-black px-6 py-2 rounded-full font-black hud-text animate-bounce shadow-[0_0_30px_rgba(255,255,255,0.8)]">
+                ULTIMATE READY [SPACE]
+            </div>
+        </div>
+    </div>
+
+    <div id="level-up-modal">
+        <h2 class="text-3xl font-black hud-text text-indigo-400 mb-2 italic">QUANTUM ASCENSION</h2>
+        <p class="text-slate-400 text-sm mb-6">데이터 조각이 동기화되었습니다. 업그레이드를 선택하세요.</p>
+        <div id="upgrade-container"></div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    
+    const ui = {
+        level: document.getElementById('level-val'),
+        expFill: document.getElementById('exp-fill'),
+        timer: document.getElementById('game-timer'),
+        hpVal: document.getElementById('hp-val'),
+        hpFill: document.getElementById('hp-fill'),
+        bossHud: document.getElementById('boss-hud'),
+        bossBar: document.getElementById('boss-hp-bar'),
+        bossHpText: document.getElementById('boss-hp-text'),
+        lvlModal: document.getElementById('level-up-modal'),
+        upgrades: document.getElementById('upgrade-container'),
+        ultPrompt: document.getElementById('ult-prompt')
+    };
+
+    let state = {
+        player: {
+            x: 0, y: 0, 
+            vx: 0, vy: 0,
+            accel: 1.2, friction: 0.88, maxSpeed: 6,
+            radius: 18,
+            hp: 200, maxHp: 200,
+            lvl: 1, exp: 0, nextExp: 10,
+            rotation: 0, targetRotation: 0,
+            weapons: {
+                missile: { lvl: 1, timer: 0, rate: 0.4 },
+                orbit: { lvl: 0, angle: 0, dist: 120 },
+                pulse: { lvl: 0, timer: 0, rate: 1.8 }
+            },
+            history: [],
+            ultReady: false
+        },
+        enemies: [],
+        bullets: [],
+        gems: [],
+        particles: [],
+        boss: null,
+        startTime: Date.now(),
+        keys: {},
+        paused: false,
+        spawnTimer: 0,
+        difficulty: 1,
+        frameCount: 0,
+        lastBossSpawnTime: 0 
+    };
+
+    function init() {
+        resize();
+        state.player.x = canvas.width / 2;
+        state.player.y = canvas.height / 2;
+        window.addEventListener('keydown', e => {
+            state.keys[e.key.toLowerCase()] = true;
+            if (e.code === 'Space' && state.player.ultReady) triggerUltimate();
+        });
+        window.addEventListener('keyup', e => state.keys[e.key.toLowerCase()] = false);
+        window.addEventListener('resize', resize);
+        requestAnimationFrame(loop);
+    }
+
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+
+    function loop() {
+        if (!state.paused) {
+            update();
+            draw();
+            state.frameCount++;
+        }
+        requestAnimationFrame(loop);
+    }
+
+    function update() {
+        const p = state.player;
+        const now = Date.now();
+        const elapsed = (now - state.startTime) / 1000;
+        
+        const mins = Math.floor(elapsed / 60).toString().padStart(2, '0');
+        const secs = Math.floor(elapsed % 60).toString().padStart(2, '0');
+        ui.timer.innerText = `${mins}:${secs}`;
+
+        const hpPercent = Math.max(0, Math.ceil((p.hp / p.maxHp) * 100));
+        ui.hpVal.innerText = `${hpPercent}%`;
+        ui.hpFill.style.width = `${hpPercent}%`;
+        if (hpPercent < 30) {
+            ui.hpVal.className = 'hud-text text-2xl font-black text-red-500';
+            ui.hpFill.className = 'h-full bg-red-500 transition-all duration-300';
+        } else {
+            ui.hpVal.className = 'hud-text text-2xl font-black text-emerald-400';
+            ui.hpFill.className = 'h-full bg-emerald-500 transition-all duration-300';
+        }
+
+        let ax = 0, ay = 0;
+        if (state.keys['w'] || state.keys['arrowup']) ay -= p.accel;
+        if (state.keys['s'] || state.keys['arrowdown']) ay += p.accel;
+        if (state.keys['a'] || state.keys['arrowleft']) ax -= p.accel;
+        if (state.keys['d'] || state.keys['arrowright']) ax += p.accel;
+
+        p.vx += ax; p.vy += ay;
+        p.vx *= p.friction; p.vy *= p.friction;
+
+        const speed = Math.hypot(p.vx, p.vy);
+        if (speed > p.maxSpeed) {
+            p.vx = (p.vx / speed) * p.maxSpeed;
+            p.vy = (p.vy / speed) * p.maxSpeed;
+        }
+
+        p.x += p.vx; p.y += p.vy;
+        p.x = Math.max(p.radius, Math.min(canvas.width - p.radius, p.x));
+        p.y = Math.max(p.radius, Math.min(canvas.height - p.radius, p.y));
+
+        p.targetRotation = p.vx * 0.05;
+        p.rotation += (p.targetRotation - p.rotation) * 0.1;
+        p.history.unshift({x: p.x, y: p.y});
+        if (p.history.length > 15) p.history.pop();
+
+        state.difficulty = 1 + (elapsed / 60);
+        
+        if (elapsed >= state.lastBossSpawnTime + 120) {
+            spawnBoss();
+            state.lastBossSpawnTime = Math.floor(elapsed);
+        }
+
+        if (state.boss) {
+            updateBoss();
+        } else {
+            state.spawnTimer++;
+            if (state.spawnTimer > Math.max(10, 60 / state.difficulty)) {
+                spawnEnemy();
+                state.spawnTimer = 0;
+            }
+        }
+
+        updateWeapons();
+        updateEnemies();
+        updateBullets();
+        updateGems();
+        updateParticles();
+    }
+
+    function updateWeapons() {
+        const p = state.player;
+        const dt = 1/60;
+
+        p.weapons.missile.timer += dt;
+        if (p.weapons.missile.timer >= p.weapons.missile.rate) {
+            const nearest = getNearestEnemy();
+            if (nearest) {
+                const angle = Math.atan2(nearest.y - p.y, nearest.x - p.x);
+                state.bullets.push({
+                    type: 'missile',
+                    x: p.x, y: p.y,
+                    vx: Math.cos(angle) * 14, vy: Math.sin(angle) * 14,
+                    dmg: 15 + p.lvl * 2, color: '#60a5fa', size: 12, rot: angle
+                });
+                p.weapons.missile.timer = 0;
+            }
+        }
+
+        if (p.weapons.pulse.lvl > 0) {
+            p.weapons.pulse.timer += dt;
+            if (p.weapons.pulse.timer >= p.weapons.pulse.rate) {
+                for(let i=0; i<8; i++) {
+                    const angle = (Math.PI*2/8) * i;
+                    state.bullets.push({
+                        type: 'pulse',
+                        x: p.x, y: p.y,
+                        vx: Math.cos(angle) * 8, vy: Math.sin(angle) * 8,
+                        dmg: 25 + p.weapons.pulse.lvl * 5, color: '#f472b6', size: 10, pierce: true, rot: angle
+                    });
+                }
+                p.weapons.pulse.timer = 0;
+            }
+        }
+
+        if (p.weapons.orbit.lvl > 0) p.weapons.orbit.angle += 0.08;
+        if (p.lvl >= 10 && !p.ultReady) {
+            p.ultReady = true;
+            ui.ultPrompt.style.display = 'block';
+        }
+    }
+
+    function updateEnemies() {
+        const p = state.player;
+        state.enemies.forEach((e, idx) => {
+            const angle = Math.atan2(p.y - e.y, p.x - e.x);
+            e.x += Math.cos(angle) * e.speed;
+            e.y += Math.sin(angle) * e.speed;
+            e.rot += 0.02;
+
+            if (Math.hypot(p.x - e.x, p.y - e.y) < p.radius + e.size) {
+                p.hp -= 0.5;
+                if (p.hp <= 0) endGame(false);
+            }
+        });
+    }
+
+    function updateBullets() {
+        state.bullets.forEach((b, bIdx) => {
+            b.x += b.vx; b.y += b.vy;
+            const targets = state.boss ? [state.boss, ...state.enemies] : state.enemies;
+            targets.forEach((t) => {
+                if (Math.hypot(b.x - t.x, b.y - t.y) < b.size + t.size) {
+                    t.hp -= b.dmg;
+                    createParticle(b.x, b.y, b.color, 5);
+                    if (!b.pierce) state.bullets.splice(bIdx, 1);
+                    if (t.hp <= 0 && t !== state.boss) {
+                        const tIdx = state.enemies.indexOf(t);
+                        if (tIdx > -1) {
+                            state.enemies.splice(tIdx, 1);
+                            state.gems.push({x: t.x, y: t.y, val: 5});
+                            createParticle(t.x, t.y, '#6366f1', 15);
+                        }
+                    }
+                }
+            });
+            if (b.x < -100 || b.x > canvas.width + 100 || b.y < -100 || b.y > canvas.height + 100) {
+                state.bullets.splice(bIdx, 1);
+            }
+        });
+    }
+
+    function updateGems() {
+        const p = state.player;
+        state.gems.forEach((g, idx) => {
+            const dist = Math.hypot(p.x - g.x, p.y - g.y);
+            if (dist < 200) {
+                const angle = Math.atan2(p.y - g.y, p.x - g.x);
+                g.x += Math.cos(angle) * 12; g.y += Math.sin(angle) * 12;
+            }
+            if (dist < p.radius + 10) {
+                state.gems.splice(idx, 1);
+                collectExp(g.val);
+            }
+        });
+    }
+
+    function collectExp(val) {
+        const p = state.player;
+        p.exp += val;
+        if (p.exp >= p.nextExp) {
+            p.lvl++; p.exp = 0; p.nextExp = Math.floor(p.nextExp * 1.5);
+            ui.level.innerText = p.lvl; showLevelUp();
+        }
+        ui.expFill.style.width = `${(p.exp / p.nextExp) * 100}%`;
+    }
+
+    function showLevelUp() {
+        state.paused = true;
+        ui.upgrades.innerHTML = '';
+        const options = [
+            { title: '플라즈마 보정', desc: '공격 연사 속도 강화', func: () => state.player.weapons.missile.rate *= 0.85 },
+            { title: '에너지 블레이드', desc: '주변을 회전하는 날카로운 칼날 추가', func: () => state.player.weapons.orbit.lvl++ },
+            { title: '디지털 노바', desc: '전방위 십자 섬광 발생기 활성화', func: () => state.player.weapons.pulse.lvl++ },
+            { title: '코어 복구', desc: '체력 완전 회복', func: () => state.player.hp = state.player.maxHp }
+        ];
+        options.sort(() => 0.5 - Math.random()).slice(0, 3).forEach(opt => {
+            const div = document.createElement('div');
+            div.className = 'upgrade-option';
+            div.innerHTML = `<div class="font-bold text-lg text-indigo-200">${opt.title}</div><div class="text-xs text-slate-400">${opt.desc}</div>`;
+            div.onclick = () => { opt.func(); state.paused = false; ui.lvlModal.style.display = 'none'; };
+            ui.upgrades.appendChild(div);
+        });
+        ui.lvlModal.style.display = 'block';
+    }
+
+    function draw() {
+        ctx.fillStyle = '#020617';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.strokeStyle = 'rgba(99, 102, 241, 0.05)';
+        ctx.lineWidth = 1;
+        const gridSize = 80;
+        for(let x = state.player.x % gridSize; x < canvas.width; x += gridSize) {
+            ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+        }
+        for(let y = state.player.y % gridSize; y < canvas.height; y += gridSize) {
+            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+        }
+
+        state.gems.forEach(g => {
+            ctx.fillStyle = '#22d3ee';
+            ctx.shadowBlur = 10; ctx.shadowColor = '#22d3ee';
+            ctx.beginPath(); ctx.arc(g.x, g.y, 3, 0, Math.PI*2); ctx.fill();
+            ctx.shadowBlur = 0;
+        });
+
+        state.enemies.forEach(e => drawEnemy(e));
+        if (state.boss) drawBoss(state.boss);
+        state.bullets.forEach(b => drawBullet(b));
+
+        if (state.player.weapons.orbit.lvl > 0) {
+            const p = state.player;
+            const count = p.weapons.orbit.lvl;
+            for(let i=0; i<count; i++) {
+                const angle = p.weapons.orbit.angle + (Math.PI*2/count) * i;
+                const ox = p.x + Math.cos(angle) * p.weapons.orbit.dist;
+                const oy = p.y + Math.sin(angle) * p.weapons.orbit.dist;
+                drawBlade(ox, oy, angle + Math.PI/2);
+            }
+        }
+
+        drawPlayer();
+
+        state.particles.forEach(p => {
+            ctx.globalAlpha = p.life;
+            ctx.fillStyle = p.color;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+    }
+
+    function drawEnemy(e) {
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        ctx.rotate(e.rot);
+        const pulse = Math.sin(state.frameCount * 0.1) * 3;
+        ctx.fillStyle = '#4338ca';
+        ctx.beginPath(); ctx.arc(0, 0, e.size * 0.4 + pulse, 0, Math.PI*2); ctx.fill();
+        ctx.strokeStyle = '#818cf8';
+        ctx.lineWidth = 2;
+        for(let i=0; i<4; i++) {
+            ctx.rotate(Math.PI/2);
+            ctx.strokeRect(e.size * 0.6, e.size * 0.6, e.size * 0.3, e.size * 0.3);
+        }
+        ctx.restore();
+    }
+
+    function drawBoss(b) {
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        const rot = state.frameCount * 0.01;
+        ctx.rotate(rot);
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 5;
+        ctx.strokeRect(-b.size, -b.size, b.size*2, b.size*2);
+        ctx.rotate(-rot * 2);
+        ctx.strokeStyle = '#f87171';
+        ctx.strokeRect(-b.size*0.7, -b.size*0.7, b.size*1.4, b.size*1.4);
+        ctx.shadowBlur = 40; ctx.shadowColor = '#ef4444';
+        ctx.fillStyle = '#000';
+        ctx.beginPath(); ctx.arc(0,0, b.size * 0.5, 0, Math.PI*2); ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.restore();
+    }
+
+    function drawBullet(b) {
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.rotate(b.rot);
+        ctx.shadowBlur = 15; ctx.shadowColor = b.color;
+        if (b.type === 'missile') {
+            ctx.fillStyle = b.color;
+            ctx.beginPath();
+            ctx.moveTo(15, 0); ctx.lineTo(-10, -6); ctx.lineTo(-10, 6);
+            ctx.closePath(); ctx.fill();
+        } else {
+            ctx.strokeStyle = b.color;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(-15, 0); ctx.lineTo(15, 0);
+            ctx.moveTo(0, -15); ctx.lineTo(0, 15);
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+
+    function drawBlade(x, y, rot) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        ctx.fillStyle = '#2dd4bf';
+        ctx.shadowBlur = 15; ctx.shadowColor = '#2dd4bf';
+        ctx.beginPath();
+        ctx.moveTo(0, -15); ctx.lineTo(8, 5); ctx.lineTo(-8, 5);
+        ctx.closePath(); ctx.fill();
+        ctx.restore();
+    }
+
+    function drawPlayer() {
+        const p = state.player;
+        p.history.forEach((pos, i) => {
+            const alpha = 1 - (i / p.history.length);
+            ctx.globalAlpha = alpha * 0.3;
+            ctx.fillStyle = '#6366f1';
+            ctx.beginPath(); ctx.arc(pos.x, pos.y, p.radius * alpha, 0, Math.PI*2); ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rotation);
+        const g = ctx.createRadialGradient(0,0,0,0,0,p.radius*2);
+        g.addColorStop(0, 'rgba(99,102,241,0.4)'); g.addColorStop(1, 'rgba(99,102,241,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0,0,p.radius*2,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#0f172a'; ctx.strokeStyle = '#818cf8'; ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, -p.radius); ctx.lineTo(p.radius, p.radius); ctx.lineTo(0, p.radius*0.6); ctx.lineTo(-p.radius, p.radius);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.shadowBlur = 15; ctx.shadowColor = '#fff';
+        ctx.beginPath(); ctx.arc(0,0,5,0,Math.PI*2); ctx.fill();
+        ctx.restore();
+    }
+
+    function spawnEnemy() {
+        const side = Math.floor(Math.random()*4);
+        let x, y;
+        if(side===0){x=Math.random()*canvas.width;y=-50}
+        else if(side===1){x=canvas.width+50;y=Math.random()*canvas.height}
+        else if(side===2){x=Math.random()*canvas.width;y=canvas.height+50}
+        else {x=-50;y=Math.random()*canvas.height}
+        state.enemies.push({
+            x, y, size: 18+Math.random()*12, 
+            hp: 20*state.difficulty, speed: 1.5+Math.random()*2,
+            rot: Math.random()*Math.PI*2, color: '#6366f1'
+        });
+    }
+
+    function spawnBoss() {
+        state.boss = { 
+            x: canvas.width/2, 
+            y: -200, 
+            size: 100, 
+            hp: 8000 + (state.difficulty * 2000), 
+            maxHp: 8000 + (state.difficulty * 2000), 
+            speed: 1.2 
+        };
+        ui.bossHud.style.opacity = '1';
+        createParticle(canvas.width/2, canvas.height/2, '#ef4444', 50);
+    }
+
+    function updateBoss() {
+        const b = state.boss; const p = state.player;
+        const angle = Math.atan2(p.y - b.y, p.x - b.x);
+        b.x += Math.cos(angle) * b.speed; b.y += Math.sin(angle) * b.speed;
+        
+        const bossHpPercent = Math.max(0, Math.ceil((b.hp / b.maxHp) * 100));
+        ui.bossBar.style.width = `${bossHpPercent}%`;
+        ui.bossHpText.innerText = `${bossHpPercent}%`;
+
+        if (b.hp <= 0) {
+            createParticle(b.x, b.y, '#ef4444', 100);
+            state.boss = null;
+            ui.bossHud.style.opacity = '0';
+        }
+    }
+
+    function getNearestEnemy() {
+        let min = Infinity; let target = null;
+        const pool = state.boss ? [state.boss, ...state.enemies] : state.enemies;
+        pool.forEach(e => {
+            const d = Math.hypot(state.player.x-e.x, state.player.y-e.y);
+            if(d < min) { min = d; target = e; }
+        });
+        return target;
+    }
+
+    function createParticle(x, y, color, count) {
+        for(let i=0; i<count; i++) {
+            state.particles.push({
+                x, y, vx: (Math.random()-0.5)*8, vy: (Math.random()-0.5)*8,
+                life: 1, size: Math.random()*3, color
+            });
+        }
+    }
+
+    function updateParticles() {
+        state.particles.forEach((p, idx) => {
+            p.x += p.vx; p.y += p.vy; p.life -= 0.03;
+            if(p.life <= 0) state.particles.splice(idx, 1);
+        });
+    }
+
+    function triggerUltimate() {
+        state.player.ultReady = false; ui.ultPrompt.style.display = 'none';
+        createParticle(state.player.x, state.player.y, '#fff', 50);
+        state.enemies.forEach(e => { e.hp -= 800; });
+        if(state.boss) state.boss.hp -= 2000;
+    }
+
+    function endGame(victory) {
+        state.paused = true;
+        alert(victory ? "임무 성공. 위협 제거 완료." : "기체 파손. 시스템을 재부팅합니다.");
+        location.reload();
+    }
+
+    window.onload = init;
+</script>/
+</body>
+<html>
